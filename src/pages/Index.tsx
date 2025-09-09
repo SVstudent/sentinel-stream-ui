@@ -1,11 +1,16 @@
-import { useState, useMemo } from "react";
+import { useState, useMemo, useEffect } from "react";
 import { Header } from "@/components/Header";
 import { ThreatMap } from "@/components/ThreatMap";
 import { FilterPanel, FilterState } from "@/components/FilterPanel";
 import { MobileFilterSheet } from "@/components/MobileFilterSheet";
 import { EventFeed } from "@/components/EventFeed";
 import { ThreatModal } from "@/components/ThreatModal";
-import { mockThreats, ThreatEvent } from "@/data/mockThreats";
+import { ThreatEvent } from "@/data/mockThreats";
+import { useThreats, useThreatStats, useHealthStatus } from "@/hooks/useThreats";
+import { useThreatNotifications } from "@/hooks/useThreatNotifications";
+import { useThreatHierarchy } from "@/hooks/useThreatHierarchy";
+import { LoadingSpinner } from "@/components/LoadingSpinner";
+import { ThreatNotificationComponent } from "@/components/ThreatNotification";
 
 const Index = () => {
   const [selectedThreat, setSelectedThreat] = useState<ThreatEvent | null>(null);
@@ -17,9 +22,47 @@ const Index = () => {
     regions: []
   });
 
-  // Filter threats based on current filters
+  // Fetch real threat data
+  const { threats: allThreats, isLoading: threatsLoading, error: threatsError, refreshThreats } = useThreats({ limit: 50 });
+  const { stats } = useThreatStats();
+  const { health } = useHealthStatus();
+  
+  // Threat notifications
+  const { 
+    currentNotification, 
+    monitoringStatus, 
+    isConnected, 
+    dismissNotification, 
+    refreshPage 
+  } = useThreatNotifications();
+
+  // Threat hierarchy management
+  const {
+    threats: hierarchyThreats,
+    handleHighThreatNotification,
+    updateThreats,
+    getHierarchyStats
+  } = useThreatHierarchy(allThreats, 10);
+
+  // Handle high-threat notifications
+  useEffect(() => {
+    if (currentNotification) {
+      handleHighThreatNotification(currentNotification);
+    }
+  }, [currentNotification, handleHighThreatNotification]);
+
+  // Update hierarchy when new threats arrive
+  useEffect(() => {
+    if (allThreats && allThreats.length > 0) {
+      updateThreats(allThreats);
+    }
+  }, [allThreats, updateThreats]);
+
+  // Filter threats based on current filters (use hierarchy threats)
   const filteredThreats = useMemo(() => {
-    return mockThreats.filter(threat => {
+    if (!hierarchyThreats) return [];
+    
+    return hierarchyThreats.filter(threat => {
       // Search query filter
       if (filters.searchQuery) {
         const query = filters.searchQuery.toLowerCase();
@@ -42,7 +85,7 @@ const Index = () => {
 
       return true;
     });
-  }, [filters]);
+  }, [hierarchyThreats, filters]);
 
   const handleThreatSelect = (threat: ThreatEvent) => {
     setSelectedThreat(threat);
@@ -54,9 +97,56 @@ const Index = () => {
     setTimeout(() => setSelectedThreat(null), 300);
   };
 
+  // Show loading state
+  if (threatsLoading && !allThreats) {
+    return (
+      <div className="min-h-screen bg-background text-foreground flex items-center justify-center">
+        <div className="text-center">
+          <LoadingSpinner size="lg" />
+          <p className="mt-4 text-muted-foreground">Loading threat data...</p>
+        </div>
+      </div>
+    );
+  }
+
+  // Show error state
+  if (threatsError) {
+    return (
+      <div className="min-h-screen bg-background text-foreground flex items-center justify-center">
+        <div className="text-center">
+          <div className="text-destructive text-6xl mb-4">⚠️</div>
+          <h2 className="text-2xl font-bold mb-2">Failed to load threat data</h2>
+          <p className="text-muted-foreground mb-4">
+            Unable to connect to the threat monitoring service.
+          </p>
+          <button 
+            onClick={() => window.location.reload()}
+            className="px-4 py-2 bg-primary text-primary-foreground rounded-md hover:bg-primary/90"
+          >
+            Retry
+          </button>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="min-h-screen bg-background text-foreground">
-      <Header />
+      {/* Threat Notification */}
+      <ThreatNotificationComponent
+        notification={currentNotification}
+        onDismiss={dismissNotification}
+        onRefresh={refreshPage}
+      />
+      
+      <Header 
+        stats={stats}
+        health={health}
+        onRefresh={refreshThreats}
+        isLoading={threatsLoading}
+        monitoringStatus={monitoringStatus}
+        isConnected={isConnected}
+      />
       
       {/* Desktop Layout */}
       <div className="hidden lg:flex h-[calc(100vh-4rem)]">
@@ -86,6 +176,7 @@ const Index = () => {
               threats={filteredThreats}
               onThreatSelect={handleThreatSelect}
               className="h-full border-0 rounded-none"
+              hierarchyStats={getHierarchyStats()}
             />
           </div>
         </div>
@@ -108,6 +199,7 @@ const Index = () => {
             threats={filteredThreats}
             onThreatSelect={handleThreatSelect}
             className="h-full border-0 rounded-none"
+            hierarchyStats={getHierarchyStats()}
           />
         </div>
       </div>

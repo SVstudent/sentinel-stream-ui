@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { format } from "date-fns";
-import { Clock, MapPin, TrendingUp, ChevronUp, ChevronDown } from "lucide-react";
+import { Clock, MapPin, TrendingUp, ChevronUp, ChevronDown, ExternalLink, AlertTriangle } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -11,15 +11,27 @@ interface EventFeedProps {
   threats: ThreatEvent[];
   onThreatSelect: (threat: ThreatEvent) => void;
   className?: string;
+  hierarchyStats?: {
+    totalThreats: number;
+    highestScore: number;
+    lowestScore: number;
+    averageScore: number;
+    highThreatCount: number;
+  };
 }
 
-export const EventFeed = ({ threats, onThreatSelect, className }: EventFeedProps) => {
+export const EventFeed = ({ threats, onThreatSelect, className, hierarchyStats }: EventFeedProps) => {
   const [isCollapsed, setIsCollapsed] = useState(false);
   
-  // Sort threats by timestamp (newest first)
-  const sortedThreats = [...threats].sort((a, b) => 
-    new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime()
-  );
+  // Sort threats by score (highest first), then by timestamp (newest first)
+  const sortedThreats = [...threats].sort((a, b) => {
+    // First sort by score (descending)
+    if (b.score !== a.score) {
+      return b.score - a.score;
+    }
+    // Then by timestamp (newest first)
+    return new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime();
+  });
 
   return (
     <Card className={className}>
@@ -31,6 +43,11 @@ export const EventFeed = ({ threats, onThreatSelect, className }: EventFeedProps
             <Badge variant="outline" className="ml-2">
               {threats.length} Active
             </Badge>
+            {hierarchyStats && (
+              <Badge variant="secondary" className="ml-1 text-xs">
+                Avg: {hierarchyStats.averageScore.toFixed(1)}
+              </Badge>
+            )}
           </CardTitle>
           <Button
             variant="ghost"
@@ -66,6 +83,12 @@ export const EventFeed = ({ threats, onThreatSelect, className }: EventFeedProps
                         <span className="text-xs text-muted-foreground">
                           {getThreatSeverity(threat.score)}
                         </span>
+                        {(threat as any).is_breaking && (
+                          <Badge variant="destructive" className="text-xs animate-pulse">
+                            <AlertTriangle className="h-3 w-3 mr-1" />
+                            Breaking
+                          </Badge>
+                        )}
                       </div>
                       
                       <p className="text-sm font-medium line-clamp-2 mb-2">
@@ -81,6 +104,13 @@ export const EventFeed = ({ threats, onThreatSelect, className }: EventFeedProps
                           <Clock className="h-3 w-3" />
                           <span>{format(new Date(threat.timestamp), "HH:mm")}</span>
                         </div>
+                        {(threat as any).source && (
+                          <div className="flex items-center gap-1">
+                            <span className="text-xs bg-muted px-2 py-1 rounded">
+                              {(threat as any).source}
+                            </span>
+                          </div>
+                        )}
                       </div>
                     </div>
                     
@@ -91,6 +121,17 @@ export const EventFeed = ({ threats, onThreatSelect, className }: EventFeedProps
                       >
                         {threat.score}
                       </span>
+                      {(threat as any).url && (
+                        <a 
+                          href={(threat as any).url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="text-muted-foreground hover:text-foreground transition-colors"
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          <ExternalLink className="h-3 w-3" />
+                        </a>
+                      )}
                     </div>
                   </div>
                 </div>
