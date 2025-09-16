@@ -9,6 +9,8 @@ import logging
 from urllib.parse import urljoin, urlparse
 from bs4 import BeautifulSoup
 import feedparser
+import os
+from pathlib import Path
 
 # Configure logging
 logging.basicConfig(level=logging.INFO)
@@ -317,7 +319,11 @@ class NewsIngestionService:
     def save_events_to_cache(self, events: List[Dict[str, Any]]):
         """Save events to cache file"""
         try:
-            cache_file = '/home/sathvik/Desktop/SentinelStream/sentinel-stream-ui/backend/data/events_cache.json'
+            # Use project-relative data directory so the code works regardless of absolute path
+            repo_root = Path(__file__).resolve().parents[2]
+            data_dir = repo_root / 'backend' / 'data'
+            data_dir.mkdir(parents=True, exist_ok=True)
+            cache_file = data_dir / 'events_cache.json'
             
             # Load existing cache
             try:
@@ -344,7 +350,8 @@ class NewsIngestionService:
     def get_cached_events(self) -> List[Dict[str, Any]]:
         """Get events from cache"""
         try:
-            cache_file = '/home/sathvik/Desktop/SentinelStream/sentinel-stream-ui/backend/data/events_cache.json'
+            repo_root = Path(__file__).resolve().parents[2]
+            cache_file = repo_root / 'backend' / 'data' / 'events_cache.json'
             with open(cache_file, 'r') as f:
                 return json.load(f)
         except (FileNotFoundError, json.JSONDecodeError):
