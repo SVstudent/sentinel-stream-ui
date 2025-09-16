@@ -1,6 +1,8 @@
 import { ThreatEvent } from '@/data/mockThreats';
 
-const API_BASE_URL = `${window.location.protocol}//${window.location.hostname}:5000/api`;
+// Use relative path so Vite dev proxy can forward requests to backend during development.
+// In production, set an explicit base via VITE_API_BASE if needed.
+const API_BASE_URL = (import.meta.env.VITE_API_BASE as string) || `${window.location.protocol}//${window.location.host}/api`;
 
 export interface ThreatStats {
   total_events: number;

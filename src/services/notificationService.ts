@@ -32,13 +32,15 @@ class NotificationService {
 
   private connect() {
     try {
-      const baseUrl = `${window.location.protocol}//${window.location.hostname}:5000`;
-      this.socket = io(baseUrl, {
+  // Connect using same origin + /socket.io so Vite dev proxy will forward to backend
+  const baseUrl = (import.meta.env.VITE_API_BASE as string) || `${window.location.protocol}//${window.location.host}`;
+      // Try websocket first, but allow polling fallback. If websocket fails, log detailed error
+  this.socket = io(baseUrl, {
         transports: ['websocket', 'polling'],
         timeout: 20000,
         reconnection: true,
         reconnectionDelay: 1000,
-        reconnectionAttempts: 5
+        reconnectionAttempts: 5,
       });
 
       this.socket.on('connect', () => {
@@ -54,6 +56,38 @@ class NotificationService {
         this.isConnected = false;
         console.log('🔌 Disconnected from threat monitoring service');
         this.callbacks.onDisconnect?.();
+      });
+
+      this.socket.io.on('error', (err: any) => {
+        console.error('Socket.IO engine error:', err);
+      });
+
+      this.socket.io.on('reconnect_error', (err: any) => {
+        console.warn('Socket.IO reconnect_error:', err);
+      });
+
+      this.socket.on('connect_error', (err: any) => {
+        console.error('Socket.IO connect_error:', err);
+        // If websocket transport fails, attempt polling-only fallback once
+        try {
+          if (err && this.socket) {
+            console.info('Attempting polling-only fallback for Socket.IO');
+            this.socket.disconnect();
+            this.socket = io(baseUrl + '/', { transports: ['polling'], timeout: 20000 });
+            // rebind basic events to new socket instance
+            this.socket.on('connect', () => {
+              this.isConnected = true;
+              this.callbacks.onConnect?.();
+              this.socket?.emit('join_monitoring');
+            });
+            this.socket.on('disconnect', () => {
+              this.isConnected = false;
+              this.callbacks.onDisconnect?.();
+            });
+          }
+        } catch (fallbackErr) {
+          console.error('Polling fallback failed:', fallbackErr);
+        }
       });
 
       this.socket.on('high_threat_alert', (notification: ThreatNotification) => {

@@ -8,7 +8,10 @@ interface ThreatHierarchyState {
   lastUpdate: string | null;
 }
 
-export const useThreatHierarchy = (initialThreats: ThreatEvent[] = [], maxThreats: number = 10) => {
+export const useThreatHierarchy = (
+  initialThreats: ThreatEvent[] = [],
+  maxThreats: number = 10
+) => {
   const [hierarchyState, setHierarchyState] = useState<ThreatHierarchyState>({
     threats: initialThreats,
     maxThreats,
@@ -18,88 +21,96 @@ export const useThreatHierarchy = (initialThreats: ThreatEvent[] = [], maxThreat
   // Sort threats by score (highest first), then by timestamp (newest first)
   const sortThreats = useCallback((threats: ThreatEvent[]): ThreatEvent[] => {
     return [...threats].sort((a, b) => {
-      // First sort by score (descending)
       if (b.score !== a.score) {
-        return b.score - a.score;
+        return b.score - a.score; // higher score first
       }
-      // Then by timestamp (newest first)
-      return new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime();
+      return new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime(); // newer first
     });
   }, []);
 
-  // Add new threats and maintain hierarchy
-  const addThreats = useCallback((newThreats: ThreatEvent[]) => {
-    setHierarchyState(prevState => {
-      // Combine existing and new threats
+  // Utility function: merge + sort + trim threats
+  const mergeThreats = useCallback(
+    (prevState: ThreatHierarchyState, newThreats: ThreatEvent[]): ThreatHierarchyState => {
       const allThreats = [...prevState.threats, ...newThreats];
-      
-      // Remove duplicates based on ID
-      const uniqueThreats = allThreats.filter((threat, index, self) => 
-        index === self.findIndex(t => t.id === threat.id)
+
+      // Remove duplicates by ID
+      const uniqueThreats = allThreats.filter(
+        (threat, index, self) => index === self.findIndex(t => t.id === threat.id)
       );
-      
-      // Sort threats
-      const sortedThreats = sortThreats(uniqueThreats);
-      
-      // Keep only the top threats (highest scores)
-      const topThreats = sortedThreats.slice(0, prevState.maxThreats);
-      
+
+      // Sort and keep only top N
+      const sortedThreats = sortThreats(uniqueThreats).slice(0, prevState.maxThreats);
+
       return {
         ...prevState,
-        threats: topThreats,
+        threats: sortedThreats,
         lastUpdate: new Date().toISOString()
       };
-    });
-  }, [sortThreats]);
+    },
+    [sortThreats]
+  );
+
+  // Add new threats and maintain hierarchy
+  const addThreats = useCallback(
+    (newThreats: ThreatEvent[]) => {
+      setHierarchyState(prevState => mergeThreats(prevState, newThreats));
+    },
+    [mergeThreats]
+  );
 
   // Replace lowest threat with new high-threat event
-  const replaceLowestThreat = useCallback((newThreat: ThreatEvent) => {
-    setHierarchyState(prevState => {
-      if (prevState.threats.length < prevState.maxThreats) {
-        // If we haven't reached max capacity, just add the new threat
-        return addThreats([newThreat]);
-      }
-      
-      // Find the lowest scoring threat
-      const sortedThreats = sortThreats(prevState.threats);
-      const lowestThreat = sortedThreats[sortedThreats.length - 1];
-      
-      // Only replace if the new threat has a higher score
-      if (newThreat.score > lowestThreat.score) {
-        // Remove the lowest threat and add the new one
-        const filteredThreats = prevState.threats.filter(t => t.id !== lowestThreat.id);
-        const updatedThreats = [...filteredThreats, newThreat];
-        const sortedUpdatedThreats = sortThreats(updatedThreats);
-        
-        return {
-          ...prevState,
-          threats: sortedUpdatedThreats,
-          lastUpdate: new Date().toISOString()
-        };
-      }
-      
-      return prevState;
-    });
-  }, [addThreats, sortThreats]);
+  const replaceLowestThreat = useCallback(
+    (newThreat: ThreatEvent) => {
+      setHierarchyState(prevState => {
+        if (prevState.threats.length < prevState.maxThreats) {
+          // Not at capacity yet → just merge
+          return mergeThreats(prevState, [newThreat]);
+        }
+
+        // At capacity → check lowest threat
+        const sortedThreats = sortThreats(prevState.threats);
+        const lowestThreat = sortedThreats[sortedThreats.length - 1];
+
+        if (newThreat.score > lowestThreat.score) {
+          const filteredThreats = prevState.threats.filter(t => t.id !== lowestThreat.id);
+          const updatedThreats = [...filteredThreats, newThreat];
+          const sortedUpdatedThreats = sortThreats(updatedThreats);
+
+          return {
+            ...prevState,
+            threats: sortedUpdatedThreats,
+            lastUpdate: new Date().toISOString()
+          };
+        }
+
+        return prevState;
+      });
+    },
+    [mergeThreats, sortThreats]
+  );
 
   // Handle high-threat notifications
-  const handleHighThreatNotification = useCallback((notification: ThreatNotification) => {
-    const { threats } = notification;
-    
-    // For each high-threat event, try to replace the lowest threat
-    threats.forEach(threat => {
-      replaceLowestThreat(threat);
-    });
-  }, [replaceLowestThreat]);
+  const handleHighThreatNotification = useCallback(
+    (notification: ThreatNotification) => {
+      const { threats } = notification;
+      threats.forEach(threat => {
+        replaceLowestThreat(threat);
+      });
+    },
+    [replaceLowestThreat]
+  );
 
   // Update threats from external source
-  const updateThreats = useCallback((newThreats: ThreatEvent[]) => {
-    setHierarchyState(prevState => ({
-      ...prevState,
-      threats: sortThreats(newThreats).slice(0, prevState.maxThreats),
-      lastUpdate: new Date().toISOString()
-    }));
-  }, [sortThreats]);
+  const updateThreats = useCallback(
+    (newThreats: ThreatEvent[]) => {
+      setHierarchyState(prevState => ({
+        ...prevState,
+        threats: sortThreats(newThreats).slice(0, prevState.maxThreats),
+        lastUpdate: new Date().toISOString()
+      }));
+    },
+    [sortThreats]
+  );
 
   // Get current hierarchy statistics
   const getHierarchyStats = useCallback(() => {
